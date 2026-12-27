@@ -1105,50 +1105,6 @@ pub fn mpeg2_factory(e: &SampleEntry) -> Option<Result<Box<dyn VideoDecoder>>> {
     }
 }
 
-#[cfg(test)]
-mod disposable_tests {
-    use super::{h264_disposable, hevc_disposable};
-
-    /// A 4-byte length-prefixed sample of the given NAL units.
-    fn sample(nals: &[&[u8]]) -> Vec<u8> {
-        let mut v = Vec::new();
-        for n in nals {
-            v.extend_from_slice(&(n.len() as u32).to_be_bytes());
-            v.extend_from_slice(n);
-        }
-        v
-    }
-
-    #[test]
-    fn h264_non_reference_access_units() {
-        // nal_ref_idc 0 slice (type 1), with an SEI (type 6) before it
-        assert!(h264_disposable(&sample(&[&[0x06, 5, 1], &[0x01, 0x9a, 0]]), 4));
-        // reference P slice (nal_ref_idc 2), IDR, mixed reference / non-reference slices
-        assert!(!h264_disposable(&sample(&[&[0x41, 0x9a]]), 4));
-        assert!(!h264_disposable(&sample(&[&[0x65, 0x88]]), 4));
-        assert!(!h264_disposable(&sample(&[&[0x01, 0x9a], &[0x21, 0x9a]]), 4));
-        // no slice at all, truncated data
-        assert!(!h264_disposable(&sample(&[&[0x06, 5]]), 4));
-        assert!(!h264_disposable(&[0, 0, 0, 9, 1], 4));
-    }
-
-    #[test]
-    fn hevc_sub_layer_non_reference_pictures_of_the_top_layer() {
-        let nal = |t: u8, tid1: u8| [t << 1, tid1, 0xaf];
-        // TRAIL_N (0) at TemporalId 0 with one temporal layer
-        assert!(hevc_disposable(&sample(&[&nal(39, 1), &nal(0, 1)]), 4, Some(0)));
-        // TRAIL_R (1), CRA (21), IDR (19) are referenced
-        for t in [1u8, 19, 21] {
-            assert!(!hevc_disposable(&sample(&[&nal(t, 1)]), 4, Some(0)), "type {t}");
-        }
-        // RASL_N (8) at the top layer of two; at a lower layer it may be referenced
-        assert!(hevc_disposable(&sample(&[&nal(8, 2)]), 4, Some(1)));
-        assert!(!hevc_disposable(&sample(&[&nal(0, 1)]), 4, Some(1)));
-        // unknown layering: never
-        assert!(!hevc_disposable(&sample(&[&nal(0, 1)]), 4, None));
-    }
-}
-
 /// Uncompressed video layouts (AVI `BI_RGB` and YUV FourCCs).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RawFormat {
@@ -1308,5 +1264,49 @@ impl VideoDecoder for RawVideoDecoder {
     }
     fn intra_only(&self) -> bool {
         true
+    }
+}
+
+#[cfg(test)]
+mod disposable_tests {
+    use super::{h264_disposable, hevc_disposable};
+
+    /// A 4-byte length-prefixed sample of the given NAL units.
+    fn sample(nals: &[&[u8]]) -> Vec<u8> {
+        let mut v = Vec::new();
+        for n in nals {
+            v.extend_from_slice(&(n.len() as u32).to_be_bytes());
+            v.extend_from_slice(n);
+        }
+        v
+    }
+
+    #[test]
+    fn h264_non_reference_access_units() {
+        // nal_ref_idc 0 slice (type 1), with an SEI (type 6) before it
+        assert!(h264_disposable(&sample(&[&[0x06, 5, 1], &[0x01, 0x9a, 0]]), 4));
+        // reference P slice (nal_ref_idc 2), IDR, mixed reference / non-reference slices
+        assert!(!h264_disposable(&sample(&[&[0x41, 0x9a]]), 4));
+        assert!(!h264_disposable(&sample(&[&[0x65, 0x88]]), 4));
+        assert!(!h264_disposable(&sample(&[&[0x01, 0x9a], &[0x21, 0x9a]]), 4));
+        // no slice at all, truncated data
+        assert!(!h264_disposable(&sample(&[&[0x06, 5]]), 4));
+        assert!(!h264_disposable(&[0, 0, 0, 9, 1], 4));
+    }
+
+    #[test]
+    fn hevc_sub_layer_non_reference_pictures_of_the_top_layer() {
+        let nal = |t: u8, tid1: u8| [t << 1, tid1, 0xaf];
+        // TRAIL_N (0) at TemporalId 0 with one temporal layer
+        assert!(hevc_disposable(&sample(&[&nal(39, 1), &nal(0, 1)]), 4, Some(0)));
+        // TRAIL_R (1), CRA (21), IDR (19) are referenced
+        for t in [1u8, 19, 21] {
+            assert!(!hevc_disposable(&sample(&[&nal(t, 1)]), 4, Some(0)), "type {t}");
+        }
+        // RASL_N (8) at the top layer of two; at a lower layer it may be referenced
+        assert!(hevc_disposable(&sample(&[&nal(8, 2)]), 4, Some(1)));
+        assert!(!hevc_disposable(&sample(&[&nal(0, 1)]), 4, Some(1)));
+        // unknown layering: never
+        assert!(!hevc_disposable(&sample(&[&nal(0, 1)]), 4, None));
     }
 }
